@@ -41,6 +41,21 @@ public sealed class KeptPlugin
     }
 }
 
+/// <summary>A plugin folder in a YARG's BepInEx/plugins.</summary>
+public sealed record InstalledPlugin(string Path)
+{
+    public string Folder => System.IO.Path.GetFileName(Path);
+
+    public Version? Version
+    {
+        get
+        {
+            string main = System.IO.Path.Combine(Path, Folder + ".dll");
+            return File.Exists(main) ? PluginStore.VersionOf(main) : null;
+        }
+    }
+}
+
 /// <summary>The plugins kept in the data folder: what a reinstall puts back, and what updates replace.</summary>
 public sealed class PluginStore
 {
@@ -71,6 +86,40 @@ public sealed class PluginStore
         if (Directory.Exists(dest)) Directory.Delete(dest, true);
         Directory.Move(staging, dest);
         return new KeptPlugin(dest);
+    }
+
+    /// <summary>
+    /// Keeps a copy of a plugin found installed in a YARG (BepInEx/plugins/&lt;folder&gt;): its DLLs, and its name and
+    /// how-to from the catalog. For plugins installed by hand or by an older installer, which the store didn't have.
+    /// </summary>
+    public KeptPlugin Adopt(string installedFolder, CatalogEntry? entry)
+    {
+        string folder = Path.GetFileName(installedFolder.TrimEnd('/', '\\'));
+        string staging = Path.Combine(Path.GetTempPath(), "yarg-plugin-manager-adopt-" + Guid.NewGuid().ToString("N"), folder);
+        Directory.CreateDirectory(staging);
+        try
+        {
+            foreach (string dll in Directory.GetFiles(installedFolder, "*.dll")) File.Copy(dll, Path.Combine(staging, Path.GetFileName(dll)));
+            if (entry != null)
+            {
+                File.WriteAllText(Path.Combine(staging, "name.txt"), entry.Name + "\n");
+                if (entry.Usage.Length > 0) File.WriteAllText(Path.Combine(staging, "usage.txt"), entry.Usage + "\n");
+            }
+            return Keep(staging);
+        }
+        finally
+        {
+            try { Directory.Delete(Path.GetDirectoryName(staging)!, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The plugin folders installed in a YARG (BepInEx/plugins/&lt;folder&gt; with DLLs), whoever installed them.</summary>
+    public static IReadOnlyList<InstalledPlugin> InstalledIn(YargInstall install)
+    {
+        string plugins = Path.Combine(install.Folder, "BepInEx", "plugins");
+        if (!Directory.Exists(plugins)) return Array.Empty<InstalledPlugin>();
+        return Directory.GetDirectories(plugins).Where(d => Directory.GetFiles(d, "*.dll").Length > 0)
+            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase).Select(d => new InstalledPlugin(d)).ToList();
     }
 
     public void Forget(string folder)

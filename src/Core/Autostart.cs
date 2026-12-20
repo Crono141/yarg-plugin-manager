@@ -14,6 +14,8 @@ public static class Autostart
     public const string InstallerUnit = "yarg-plugins-reinstall";
     public const string WindowsRunValue = "YARG Plugin Manager";
     public const string InstallerTask = "YARG plugins auto-reinstall";
+    public const string OldInstallerUnit = "yarg-song-browser-reinstall";
+    public const string OldInstallerTask = "YARG Song Browser auto-reinstall";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     public static string UnitDir => Path.Combine(DataPaths.Config(), "systemd", "user");
@@ -56,8 +58,11 @@ public static class Autostart
             if (on)
             {
                 key.SetValue(WindowsRunValue, $"\"{exe}\" watch");
-                Run("schtasks", "/End", "/TN", InstallerTask);
-                Run("schtasks", "/Delete", "/TN", InstallerTask, "/F");
+                foreach (string task in new[] { InstallerTask, OldInstallerTask })
+                {
+                    Run("schtasks", "/End", "/TN", task);
+                    Run("schtasks", "/Delete", "/TN", task, "/F");
+                }
                 StartDetached(exe, "watch");
                 return "The manager now keeps your plugins installed, from every login.";
             }
@@ -70,11 +75,15 @@ public static class Autostart
         {
             Directory.CreateDirectory(UnitDir);
             File.WriteAllText(UnitFile, LinuxUnitText(exe));
-            Run("systemctl", "--user", "disable", "--now", InstallerUnit + ".path", InstallerUnit + ".timer");
-            foreach (string ext in new[] { ".service", ".path", ".timer" })
+            // The installers' own auto-reinstall, current and first-generation (Song Browser 1.0 to 1.2).
+            foreach (string unit in new[] { InstallerUnit, OldInstallerUnit })
             {
-                string old = Path.Combine(UnitDir, InstallerUnit + ext);
-                if (File.Exists(old)) File.Delete(old);
+                Run("systemctl", "--user", "disable", "--now", unit + ".path", unit + ".timer");
+                foreach (string ext in new[] { ".service", ".path", ".timer" })
+                {
+                    string old = Path.Combine(UnitDir, unit + ext);
+                    if (File.Exists(old)) File.Delete(old);
+                }
             }
             Run("systemctl", "--user", "daemon-reload");
             bool ok = Run("systemctl", "--user", "enable", "--now", LinuxUnit + ".service") == 0;

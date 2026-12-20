@@ -15,6 +15,8 @@ public sealed class CatalogEntry
     [JsonPropertyName("repo")] public string Repo { get; set; } = "";
     /// <summary>A regex for the release file: a zip in the installers' layout (plugins/&lt;folder&gt;/...).</summary>
     [JsonPropertyName("asset")] public string Asset { get; set; } = "";
+    /// <summary>One line on how to use it, as the plugin's release zip has it in usage.txt.</summary>
+    [JsonPropertyName("usage")] public string Usage { get; set; } = "";
 
     public static IReadOnlyList<CatalogEntry> BuiltIn()
     {

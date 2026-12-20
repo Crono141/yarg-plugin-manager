@@ -2,7 +2,7 @@
 
 A small app that installs [BepInEx](https://github.com/BepInEx/BepInEx) and plugins into [YARG](https://github.com/YARC-Official/YARG), **puts them back after the YARC Launcher updates YARG**, and keeps them up to date. For Linux (CachyOS, Bazzite, SteamOS) and Windows.
 
-**Status: 0.1.0 (2026-12-20), first version.** Tested against fake YARG installs, with the real BepInEx download and the real Song Browser release zip; not yet on a real machine.
+**Status: 0.1.1 (2026-12-20).** Tested against fake YARG installs, with the real BepInEx download and the real Song Browser release zip; not yet on a real machine.
 
 ## Why
 

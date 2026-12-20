@@ -57,6 +57,7 @@ internal sealed class MainWindow : Window
         Content = new ScrollViewer { Content = content };
 
         foreach (string line in RecentLog()) AppendLog(line);
+        _manager.Prepare();
         Redraw();
         Opened += async (_, _) =>
         {
@@ -95,6 +96,18 @@ internal sealed class MainWindow : Window
                 Foreground = bepinex && have == kept.Count ? Good : Warn,
             };
             var path = new TextBlock { Text = install.Folder, FontSize = 12, Opacity = 0.6, TextWrapping = TextWrapping.Wrap };
+            // What's actually in its BepInEx/plugins, whoever installed it.
+            var catalog = CatalogEntry.BuiltIn();
+            var present = PluginStore.InstalledIn(install).Select(p =>
+            {
+                string name = catalog.FirstOrDefault(c => c.Folder == p.Folder)?.Name ?? kept.FirstOrDefault(k => k.Folder == p.Folder)?.Name ?? p.Folder;
+                return name + (p.Version is { } v && v > new Version(0, 0, 0, 0) ? " " + Versions.Short(v) : "");
+            }).ToList();
+            var plugins = new TextBlock
+            {
+                Text = present.Count == 0 ? "No plugins installed here" : "Installed here: " + string.Join(", ", present),
+                TextWrapping = TextWrapping.Wrap, Opacity = 0.85,
+            };
             var keep = new CheckBox { Content = "Keep plugins installed here", IsChecked = watched };
             keep.IsCheckedChanged += async (_, _) =>
             {
@@ -124,7 +137,7 @@ internal sealed class MainWindow : Window
                 buttons.Children.Add(Button("Play with plugins", () => PlayAsync(install)));
             buttons.Children.Add(Button("Open folder", () => { OpenPath(install.Folder); return Task.CompletedTask; }));
 
-            _installs.Children.Add(CardOf(title, state, path, keep, buttons));
+            _installs.Children.Add(CardOf(title, state, plugins, path, keep, buttons));
         }
         _installs.Children.Add(Row(Button("Add a YARG folder...", AddYargFolderAsync)));
     }

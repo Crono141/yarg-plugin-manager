@@ -42,6 +42,7 @@ internal static class Program
     {
         using var manager = new Manager();
         manager.Logged += line => Console.WriteLine(line);
+        if (args[0] is "watch" or "status" or "restore" or "check" or "update") manager.Prepare();
         switch (args[0])
         {
             case "watch":

@@ -164,6 +164,52 @@ public class KeeperTests
     }
 }
 
+public class AdoptTests
+{
+    [Fact]
+    public void Known_plugins_installed_by_hand_or_an_older_installer_are_taken_over()
+    {
+        using var box = new Sandbox();
+        var install = box.Install();
+        string plugins = Path.Combine(install.Folder, "BepInEx", "plugins");
+        box.PluginFolder("YargSongBrowser", plugins, "SharpCompress.dll");
+        box.PluginFolder("SomeoneElses", plugins);
+        // The manager looks for installs in the launcher's folders: point it at this one.
+        using var manager = box.Manager();
+        manager.Watched.Add(install);
+
+        var adopted = manager.AdoptInstalledPlugins();
+        var kept = Assert.Single(adopted);
+        Assert.Equal("YargSongBrowser", kept.Folder);
+        Assert.Equal("YARG Song Browser", kept.Name);
+        Assert.Equal("choose Song Browser in the main menu.", kept.Usage);
+        Assert.Equal(new[] { "SharpCompress.dll", "YargSongBrowser.dll" }, kept.Files);
+        Assert.Null(manager.Store.Get("SomeoneElses")); // unknown plugins are left to the saved copies
+        Assert.Empty(manager.AdoptInstalledPlugins());   // once kept, not again
+        Assert.Equal(new[] { "SomeoneElses", "YargSongBrowser" }, PluginStore.InstalledIn(install).Select(p => p.Folder));
+    }
+
+    [Fact]
+    public void The_first_song_browser_installers_setup_is_copied_once()
+    {
+        using var box = new Sandbox();
+        var install = box.Install();
+        string old = Path.Combine(Path.GetDirectoryName(box.Paths.DataDir)!, "YargSongBrowser");
+        box.PluginFolder("plugin", Path.Combine(old, "installer"));
+        File.Move(Path.Combine(old, "installer", "plugin", "plugin.dll"), Path.Combine(old, "installer", "plugin", "YargSongBrowser.dll"));
+        Directory.CreateDirectory(Path.Combine(old, "snapshots", "n1", "config"));
+        File.WriteAllText(Path.Combine(old, "snapshots", "n1", "config", "a.cfg"), "x");
+        File.WriteAllText(Path.Combine(old, "auto-reinstall.txt"), install.Folder + "\n");
+        using var manager = box.Manager();
+
+        manager.CopyOldInstallerData();
+        Assert.Equal("YARG Song Browser", manager.Store.Get("YargSongBrowser")!.Name);
+        Assert.True(File.Exists(Path.Combine(box.Paths.Snapshots, "n1", "config", "a.cfg")));
+        Assert.True(manager.Watched.Contains(install));
+        Assert.True(Directory.Exists(old)); // left for its own shortcuts
+    }
+}
+
 public class StoreTests
 {
     [Fact]

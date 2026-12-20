@@ -47,6 +47,79 @@ public sealed class Manager : IDisposable
         Logged?.Invoke(line);
     }
 
+    /// <summary>
+    /// Takes over the plugins it knows (the catalog's) that are installed in a YARG but not kept: put there by hand or
+    /// by an older installer. The newest version found is kept, so updates and the background reinstall cover it.
+    /// Plugins it doesn't know are left alone (the saved copies of BepInEx/plugins still bring them back).
+    /// </summary>
+    public List<KeptPlugin> AdoptInstalledPlugins()
+    {
+        var adopted = new List<KeptPlugin>();
+        var catalog = CatalogEntry.BuiltIn();
+        foreach (var entry in catalog)
+        {
+            var match = AllInstalls().SelectMany(i => PluginStore.InstalledIn(i).Select(p => (Install: i, Plugin: p)))
+                .Where(x => x.Plugin.Folder == entry.Folder)
+                .OrderByDescending(x => x.Plugin.Version ?? new Version(0, 0)).FirstOrDefault();
+            if (match.Plugin == null) continue;
+            var found = match.Plugin;
+            var kept = Store.Get(entry.Folder);
+            if (kept != null && (found.Version == null || kept.Version is { } have && Versions.Compare(have, found.Version) >= 0)) continue;
+            try
+            {
+                adopted.Add(Store.Adopt(found.Path, entry));
+                Log($"Now managing {entry.Name}{(found.Version is { } v ? " " + Versions.Short(v) : "")}, found in {match.Install.Label}.");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log($"Couldn't take over {entry.Name}: {e.Message}");
+            }
+        }
+        return adopted;
+    }
+
+    /// <summary>
+    /// YARG Song Browser's first installer (1.0 to 1.2) kept its files in YargSongBrowser next to this data folder.
+    /// Its kept plugin, saved copies and list of installs are copied over once; its own files stay for its shortcuts.
+    /// </summary>
+    public void CopyOldInstallerData()
+    {
+        string old = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Paths.DataDir)!, "YargSongBrowser");
+        string marker = System.IO.Path.Combine(Paths.DataDir, ".copied-from-YargSongBrowser");
+        if (!Directory.Exists(old) || File.Exists(marker)) return;
+        string oldPlugin = System.IO.Path.Combine(old, "installer", "plugin");
+        if (Store.Get("YargSongBrowser") == null && Directory.Exists(oldPlugin) && Directory.GetFiles(oldPlugin, "*.dll").Length > 0)
+        {
+            string staging = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "yarg-plugin-manager-old-" + Guid.NewGuid().ToString("N"), "YargSongBrowser");
+            PluginStore.CopyDirectory(oldPlugin, staging);
+            File.WriteAllText(System.IO.Path.Combine(staging, "name.txt"), "YARG Song Browser\n");
+            Store.Keep(staging);
+            Directory.Delete(System.IO.Path.GetDirectoryName(staging)!, true);
+        }
+        string oldSnaps = System.IO.Path.Combine(old, "snapshots");
+        if (Directory.Exists(oldSnaps))
+            foreach (string snap in Directory.GetDirectories(oldSnaps))
+            {
+                string dest = System.IO.Path.Combine(Paths.Snapshots, System.IO.Path.GetFileName(snap));
+                if (!Directory.Exists(dest)) PluginStore.CopyDirectory(snap, dest);
+            }
+        string oldList = System.IO.Path.Combine(old, "auto-reinstall.txt");
+        if (File.Exists(oldList))
+            foreach (string line in File.ReadAllLines(oldList).Where(l => l.Trim().Length > 0))
+                Watched.Add(new YargInstall(line.Trim()));
+        Directory.CreateDirectory(Paths.DataDir);
+        File.WriteAllText(marker, DateTimeOffset.Now.ToString("O"));
+        Log("Copied the Song Browser's earlier installer setup (YargSongBrowser).");
+    }
+
+    /// <summary>Everything to do before showing anything: old setups, plugins installed elsewhere.</summary>
+    public void Prepare()
+    {
+        try { CopyOldInstallerData(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log($"Couldn't copy the earlier installer setup: {e.Message}"); }
+        AdoptInstalledPlugins();
+    }
+
     /// <summary>The installs to show: the launcher's, plus any kept-installed folder elsewhere.</summary>
     public List<YargInstall> AllInstalls() =>
         YargInstalls.Find().Concat(Watched.Installs().Where(i => i.Kind != GameKind.None))
