@@ -2,7 +2,7 @@
 
 A small app that installs [BepInEx](https://github.com/BepInEx/BepInEx) and plugins into [YARG](https://github.com/YARC-Official/YARG), **puts them back after the YARC Launcher updates YARG**, and keeps them up to date. For Linux (CachyOS, Bazzite, SteamOS) and Windows.
 
-**Status: 0.2.0 (2026-12-20): a mod manager.** Tested against fake YARG installs, fake GitHub answers and a fake web server, with the real BepInEx download; not yet on a real machine.
+**Status: 0.2.0 (2026-12-20): a mod manager.** Tried by Crono141 on Linux with nightly b4513: the mod list, Apply, Play, and updating the Song Browser and the keyboard from their GitHub releases. Windows not tried yet.
 
 ## Why
 
@@ -18,6 +18,16 @@ The YARC Launcher replaces the whole YARG folder on every update, which removes 
 - **Add a mod** from a release zip, or from GitHub or a link (downloaded, added to the list, ticked for the current YARG; Apply puts it in).
 - **Put back after updates:** tick "Put BepInEx and these mods back after YARG updates" for a YARG version, and turn on **Run in the background** (Settings). After every launcher update it puts back BepInEx, the saved copy of that YARG's `BepInEx/plugins` and `BepInEx/config` (every plugin and its settings), and the ticked mods. It runs as a systemd user service on Linux and from the login (the current user's Run key) on Windows; no admin rights. It also checks for mod updates once a day, and installs them if you allow it.
 - **Works with the plugins' installers:** YARG Song Browser and the on-screen keyboard ship a shared installer that uses the same data folder (`~/.local/share/YargPlugins`, `%LOCALAPPDATA%\YargPlugins`). When the manager's background watcher is on, the installers leave theirs off.
+
+## Screenshots
+
+The mod list for one YARG version, with the selected mod's info card:
+
+![The Mods tab: YARG version Nightly b4513, Apply and Play, the mod list with YargNetplay unticked and the keyboard and Song Browser ticked, and the keyboard's card with its GitHub source](docs/images/mods.png)
+
+| Settings | Log |
+|---|---|
+| ![The Settings tab: run in the background, check for updates, install updates automatically, GitHub token](docs/images/settings.png) | ![The Log tab after taking over an older setup, applying, playing and updating two mods](docs/images/log.png) |
 
 ## Install
 
