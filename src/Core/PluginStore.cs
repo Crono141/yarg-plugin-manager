@@ -10,14 +10,15 @@ namespace YargPluginManager;
 public sealed class KeptPlugin
 {
     public string Folder { get; }
-    public string Source { get; }
+    /// <summary>The mod's folder in the library.</summary>
+    public string Dir { get; }
 
-    public KeptPlugin(string source) { Source = source; Folder = Path.GetFileName(source); }
+    public KeptPlugin(string source) { Dir = source; Folder = Path.GetFileName(source); }
 
     public string Name => FirstLine("name.txt") is { Length: > 0 } name ? name : Folder;
     public string Usage => FirstLine("usage.txt");
 
-    public IReadOnlyList<string> Files => Directory.GetFiles(Source, "*.dll").Select(Path.GetFileName).OfType<string>()
+    public IReadOnlyList<string> Files => Directory.GetFiles(Dir, "*.dll").Select(Path.GetFileName).OfType<string>()
         .OrderBy(f => f, StringComparer.Ordinal).ToList();
 
     /// <summary>The main DLL (&lt;folder&gt;.dll, else the first one).</summary>
@@ -25,17 +26,22 @@ public sealed class KeptPlugin
     {
         get
         {
-            string main = Path.Combine(Source, Folder + ".dll");
+            string main = Path.Combine(Dir, Folder + ".dll");
             if (File.Exists(main)) return main;
-            return Files.Count > 0 ? Path.Combine(Source, Files[0]) : null;
+            return Files.Count > 0 ? Path.Combine(Dir, Files[0]) : null;
         }
     }
 
     public Version? Version => MainDll is { } dll ? PluginStore.VersionOf(dll) : null;
 
+    /// <summary>Where updates come from (source.json; the catalog's for known mods).</summary>
+    public ModSource Source => ModSource.Load(Dir);
+
+    public string Description => CatalogEntry.Find(Folder)?.Description ?? "";
+
     private string FirstLine(string file)
     {
-        string path = Path.Combine(Source, file);
+        string path = Path.Combine(Dir, file);
         try { return File.Exists(path) ? (File.ReadLines(path).FirstOrDefault() ?? "").Trim() : ""; }
         catch (IOException) { return ""; }
     }
@@ -75,7 +81,10 @@ public sealed class PluginStore
 
     public KeptPlugin? Get(string folder) => All().FirstOrDefault(p => p.Folder == folder);
 
-    /// <summary>Replaces (or adds) a kept plugin with the files of a plugin folder.</summary>
+    /// <summary>
+    /// Replaces (or adds) a kept plugin with the files of a plugin folder. Its update source, name and how-to stay
+    /// unless the new files bring their own.
+    /// </summary>
     public KeptPlugin Keep(string sourceFolder)
     {
         string folder = Path.GetFileName(sourceFolder.TrimEnd('/', '\\'));
@@ -83,6 +92,11 @@ public sealed class PluginStore
         string staging = dest + ".new";
         if (Directory.Exists(staging)) Directory.Delete(staging, true);
         CopyDirectory(sourceFolder, staging);
+        foreach (string keep in new[] { ModSource.FileName, "name.txt", "usage.txt" })
+        {
+            string old = Path.Combine(dest, keep), fresh = Path.Combine(staging, keep);
+            if (File.Exists(old) && !File.Exists(fresh)) File.Copy(old, fresh);
+        }
         if (Directory.Exists(dest)) Directory.Delete(dest, true);
         Directory.Move(staging, dest);
         return new KeptPlugin(dest);
@@ -120,6 +134,30 @@ public sealed class PluginStore
         if (!Directory.Exists(plugins)) return Array.Empty<InstalledPlugin>();
         return Directory.GetDirectories(plugins).Where(d => Directory.GetFiles(d, "*.dll").Length > 0)
             .OrderBy(d => d, StringComparer.OrdinalIgnoreCase).Select(d => new InstalledPlugin(d)).ToList();
+    }
+
+    /// <summary>
+    /// Keeps a downloaded update: a zip (every plugin folder in it, see <see cref="KeepFromZip"/>) or a single DLL,
+    /// which becomes &lt;folder&gt;/&lt;folder&gt;.dll. Returns the mod <paramref name="folder"/> as kept.
+    /// </summary>
+    public KeptPlugin KeepDownload(string file, string folder)
+    {
+        if (file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+        {
+            string staging = Path.Combine(Path.GetTempPath(), "yarg-plugin-manager-dll-" + Guid.NewGuid().ToString("N"), folder);
+            Directory.CreateDirectory(staging);
+            try
+            {
+                File.Copy(file, Path.Combine(staging, folder + ".dll"));
+                return Keep(staging);
+            }
+            finally
+            {
+                try { Directory.Delete(Path.GetDirectoryName(staging)!, true); } catch (IOException) { }
+            }
+        }
+        var kept = KeepFromZip(file);
+        return kept.FirstOrDefault(k => k.Folder == folder) ?? kept[0];
     }
 
     public void Forget(string folder)

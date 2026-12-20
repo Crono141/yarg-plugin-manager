@@ -1,9 +1,10 @@
 namespace YargPluginManager;
 
 /// <summary>
-/// Keeps plugins installed: puts BepInEx, the saved plugins and settings, and the kept plugins back into a YARG
-/// install, and saves its plugins and settings while everything is in place. The same steps as the installers'
-/// auto-reinstall, so either can do the job.
+/// Installs and keeps installed: applies a YARG version's chosen mods (BepInEx first if it's missing, then the ticked
+/// mods in and the unticked library mods out), puts BepInEx, the saved plugins and settings and the chosen mods back
+/// after a YARG update, and saves its plugins and settings while everything is in place. The same put-back steps as
+/// the installers' auto-reinstall, so either can do the job.
 /// </summary>
 public sealed class Keeper
 {
@@ -14,27 +15,55 @@ public sealed class Keeper
     private readonly PluginStore _store;
     private readonly BepInExSetup _bepinex;
     private readonly Action<string> _log;
+    private readonly Selections _selections;
 
-    public Keeper(DataPaths paths, PluginStore store, BepInExSetup bepinex, Action<string>? log = null)
+    public Keeper(DataPaths paths, PluginStore store, BepInExSetup bepinex, Selections selections, Action<string>? log = null)
     {
         _paths = paths;
         _store = store;
         _bepinex = bepinex;
+        _selections = selections;
         _log = log ?? (_ => { });
+    }
+
+    /// <summary>The library mods chosen for a YARG version.</summary>
+    public IReadOnlyList<KeptPlugin> Chosen(YargInstall install)
+    {
+        var chosen = _selections.For(install, _store).ToHashSet();
+        return _store.All().Where(m => chosen.Contains(m.Folder)).ToList();
     }
 
     public string SnapshotOf(YargInstall install) => Path.Combine(_paths.Snapshots, install.Id);
 
-    /// <summary>BepInEx is there, and every kept plugin's files.</summary>
+    /// <summary>BepInEx is there, and every chosen mod's files.</summary>
     public bool AllInstalled(YargInstall install) =>
-        BepInExSetup.IsInstalled(install) && _store.All().All(p => IsInstalled(install, p));
+        BepInExSetup.IsInstalled(install) && Chosen(install).All(p => IsInstalled(install, p));
+
+    /// <summary>
+    /// Makes a YARG version match its checkboxes: BepInEx (and the saved copy, if BepInEx had to be put back), the
+    /// chosen mods in, the library's other mods out. Mods not in the library are left alone. Saves a copy after.
+    /// </summary>
+    public async Task ApplyAsync(YargInstall install, IReadOnlyCollection<string> chosen, CancellationToken cancel = default)
+    {
+        _selections.Set(install, chosen);
+        var library = _store.All();
+        await InstallAsync(install, library.Where(m => chosen.Contains(m.Folder)).ToList(), cancel);
+        foreach (var mod in library.Where(m => !chosen.Contains(m.Folder)))
+        {
+            string dir = Path.Combine(install.Folder, "BepInEx", "plugins", mod.Folder);
+            if (!Directory.Exists(dir)) continue;
+            Directory.Delete(dir, true);
+            _log($"Removed {mod.Name} from {install.Label}.");
+        }
+        Snapshot(install);
+    }
 
     public static bool IsInstalled(YargInstall install, KeptPlugin plugin) =>
         plugin.Files.All(f => File.Exists(Path.Combine(install.Folder, "BepInEx", "plugins", plugin.Folder, f)));
 
     /// <summary>
     /// Installs BepInEx if it's missing (and then puts back the copy of plugins and settings saved before the update),
-    /// and copies every kept plugin, or just <paramref name="only"/>.
+    /// and copies the mods chosen for this YARG version, or just <paramref name="only"/>.
     /// </summary>
     public async Task InstallAsync(YargInstall install, IEnumerable<KeptPlugin>? only = null, CancellationToken cancel = default)
     {
@@ -59,9 +88,9 @@ public sealed class Keeper
             BepInExSetup.SetExecutable(install);
         }
 
-        foreach (var plugin in only ?? _store.All())
+        foreach (var plugin in only ?? Chosen(install))
         {
-            CopyPlugin(plugin.Source, Path.Combine(install.Folder, "BepInEx", "plugins", plugin.Folder));
+            CopyPlugin(plugin.Dir, Path.Combine(install.Folder, "BepInEx", "plugins", plugin.Folder));
             _log($"Installed {plugin.Name}{(plugin.Version is { } v ? " " + Versions.Short(v) : "")} into {install.Label}.");
         }
     }

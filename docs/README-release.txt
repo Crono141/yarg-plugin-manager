@@ -9,13 +9,14 @@ START
            Bazzite / SteamOS Game Mode: add that menu entry to Steam as a non-Steam game.
 
 USE
-  YARG installs: every YARG version the YARC Launcher installed. Tick "Keep plugins installed
-  here" for the ones you play; the manager installs BepInEx and your plugins there.
-  Linux: start YARG with "Play with plugins" (or the "YARG (with plugins)" shortcut the plugins'
-  installers add): the launcher's Play button starts YARG without BepInEx on Linux.
-  Plugins: the plugins you have, their versions, updates, and "Add a plugin from a release zip".
-  Settings: "Run in the background from login" puts BepInEx and the plugins back by itself after
-  every YARG update (a systemd user service on Linux, a login entry on Windows; no admin rights).
+  Pick a YARG version at the top, tick its mods, press Apply (BepInEx is installed first if it's
+  missing; ticked mods go in, unticked ones come out). Play applies and starts that YARG with BepInEx.
+  Each mod's card shows where its updates come from (a GitHub repository, or a direct link), with
+  Check for update, Update and Edit source. Add mods from a release zip, or from GitHub or a link.
+  Tick "Put BepInEx and these mods back after YARG updates", and in Settings turn on "Run in the
+  background": after every YARG update the mods come back by themselves (a systemd user service on
+  Linux, a login entry on Windows; no admin rights).
+  Linux: the launcher's Play button starts YARG without BepInEx; use Play here.
 
 It shares its data folder with the plugins' own installers (~/.local/share/YargPlugins on Linux,
 %LOCALAPPDATA%\YargPlugins on Windows), so plugins installed either way show up in both.

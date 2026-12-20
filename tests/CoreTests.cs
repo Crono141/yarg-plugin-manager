@@ -178,13 +178,14 @@ public class AdoptTests
         using var manager = box.Manager();
         manager.Watched.Add(install);
 
+        // Every plugin found goes into the mod list; known ones with their catalog name and source.
         var adopted = manager.AdoptInstalledPlugins();
-        var kept = Assert.Single(adopted);
-        Assert.Equal("YargSongBrowser", kept.Folder);
+        Assert.Equal(new[] { "SomeoneElses", "YargSongBrowser" }, adopted.Select(m => m.Folder).OrderBy(x => x));
+        var kept = adopted.Single(m => m.Folder == "YargSongBrowser");
         Assert.Equal("YARG Song Browser", kept.Name);
         Assert.Equal("choose Song Browser in the main menu.", kept.Usage);
         Assert.Equal(new[] { "SharpCompress.dll", "YargSongBrowser.dll" }, kept.Files);
-        Assert.Null(manager.Store.Get("SomeoneElses")); // unknown plugins are left to the saved copies
+        Assert.Equal(ModSource.None, manager.Store.Get("SomeoneElses")!.Source.Type); // unknown: no update source until one is set
         Assert.Empty(manager.AdoptInstalledPlugins());   // once kept, not again
         Assert.Equal(new[] { "SomeoneElses", "YargSongBrowser" }, PluginStore.InstalledIn(install).Select(p => p.Folder));
     }
@@ -250,7 +251,8 @@ public class UpdateTests
     [Fact]
     public void The_built_in_catalog_lists_both_plugins()
     {
-        Assert.Equal(new[] { "YargSongBrowser", "YargOnscreenKeyboard" }, CatalogEntry.BuiltIn().Select(e => e.Folder));
+        Assert.Equal(new[] { "YargSongBrowser", "YargOnscreenKeyboard", "YargNetplay", "YargMidiFix" }, CatalogEntry.BuiltIn().Select(e => e.Folder));
+        Assert.Equal("Crono141/yarg-rhythmverse-browser", CatalogEntry.Find("YargSongBrowser")!.Source.NormalizedRepo);
     }
 
     [Theory]
@@ -271,30 +273,43 @@ public class UpdateTests
     [Fact]
     public void A_release_is_read_from_GitHubs_answer()
     {
-        var release = Updater.ParseRelease(Browser, File.ReadAllText(Path.Combine("fixtures", "release-browser.synthetic.json")));
-        Assert.Equal("v1.2.1", release.Tag);
+        var release = Updater.ParseRelease(Browser.Source, File.ReadAllText(Path.Combine("fixtures", "release-browser.synthetic.json")));
+        Assert.Equal("v1.2.1", release.Stamp);
         Assert.Equal(new Version(1, 2, 1, 0), release.Version);
-        Assert.Equal("YargSongBrowser-1.2.1.zip", release.AssetName);
-        Assert.StartsWith("https://api.github.com/repos/", release.AssetUrl);
+        Assert.Equal("YargSongBrowser-1.2.1.zip", release.FileName);
+        Assert.StartsWith("https://api.github.com/repos/", release.DownloadUrl);
+        // Without a pattern, the first zip or DLL.
+        Assert.Equal("YargSongBrowser-1.2.1.zip", Updater.ParseRelease(new ModSource { Type = ModSource.GitHub, Repo = "a/b" },
+            File.ReadAllText(Path.Combine("fixtures", "release-browser.synthetic.json"))).FileName);
     }
 
-    /// <summary>GitHub's API and file downloads, answered from memory.</summary>
+    [Theory]
+    [InlineData("Crono141/yarg-onscreen-keyboard", "Crono141/yarg-onscreen-keyboard")]
+    [InlineData("https://github.com/Johnnycyan/YargNetplay", "Johnnycyan/YargNetplay")]
+    [InlineData("https://github.com/Johnnycyan/YargNetplay.git", "Johnnycyan/YargNetplay")]
+    [InlineData("https://github.com/Johnnycyan/YargNetplay/releases", "Johnnycyan/YargNetplay")]
+    [InlineData("not a repo", "")]
+    public void GitHub_repos_are_accepted_as_owner_name_or_their_page_address(string typed, string repo) =>
+        Assert.Equal(repo, new ModSource { Type = ModSource.GitHub, Repo = typed }.NormalizedRepo);
+
+    /// <summary>GitHub's API, file downloads and a plain web server, answered from memory.</summary>
     private sealed class FakeGitHub : HttpMessageHandler
     {
         public byte[] Zip = Array.Empty<byte>();
         public readonly List<string> Asked = new();
         public HttpStatusCode Latest = HttpStatusCode.OK;
+        public string Release = File.ReadAllText(Path.Combine("fixtures", "release-browser.synthetic.json"));
+        public string ETag = "\"v1\"";
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
         {
             string url = request.RequestUri!.ToString();
-            lock (Asked) Asked.Add(url);
+            lock (Asked) Asked.Add(request.Method + " " + url);
             if (url.EndsWith("/releases/latest"))
-                return Task.FromResult(new HttpResponseMessage(Latest)
-                {
-                    Content = new StringContent(File.ReadAllText(Path.Combine("fixtures", "release-browser.synthetic.json")), Encoding.UTF8, "application/json"),
-                });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Zip) });
+                return Task.FromResult(new HttpResponseMessage(Latest) { Content = new StringContent(Release, Encoding.UTF8, "application/json") });
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Zip) };
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(ETag);
+            return Task.FromResult(response);
         }
     }
 
@@ -311,7 +326,7 @@ public class UpdateTests
         Directory.CreateDirectory(old);
         File.WriteAllText(Path.Combine(old, "YargSongBrowser.dll"), "not .NET");
         manager.Store.Keep(old);
-        await manager.Keeper.InstallAsync(install);
+        await manager.Keeper.ApplyAsync(install, new[] { "YargSongBrowser" });
 
         string release = Path.Combine(box.Root, "zip", "YargSongBrowser-1.2.1");
         box.PluginFolder("YargSongBrowser", Path.Combine(release, "plugins"), "New.dll");
@@ -319,12 +334,13 @@ public class UpdateTests
         ZipFile.CreateFromDirectory(Path.Combine(box.Root, "zip"), zip);
         github.Zip = File.ReadAllBytes(zip);
 
-        var statuses = await manager.Updater.CheckAsync();
-        Assert.True(Assert.Single(statuses).UpdateAvailable);
-        var done = await manager.UpdateAllAsync(statuses);
-        Assert.Equal(new[] { "YARG Song Browser v1.2.1" }, done);
+        var checks = await manager.Updater.CheckAllAsync();
+        Assert.True(Assert.Single(checks).Available);
+        var done = await manager.UpdateAllAsync(checks);
+        Assert.Equal(new[] { "YargSongBrowser (display) v1.2.1" }, done); // the name from the new release
         Assert.True(File.Exists(Path.Combine(install.Folder, "BepInEx", "plugins", "YargSongBrowser", "New.dll")));
-        Assert.Contains(github.Asked, u => u.StartsWith("https://api.github.com/repos/Crono141/yarg-rhythmverse-browser/releases/assets/"));
+        Assert.Contains(github.Asked, u => u.StartsWith("GET https://api.github.com/repos/Crono141/yarg-rhythmverse-browser/releases/assets/"));
+        Assert.Equal("v1.2.1", manager.Store.Get("YargSongBrowser")!.Source.Installed);
     }
 
     [Fact]
@@ -332,9 +348,150 @@ public class UpdateTests
     {
         using var box = new Sandbox();
         using var manager = box.Manager(new FakeGitHub { Latest = HttpStatusCode.NotFound });
-        var status = Assert.Single(await manager.Updater.CheckAsync(all: true), s => s.Plugin.Folder == "YargSongBrowser");
-        Assert.False(status.UpdateAvailable);
-        Assert.Contains("private", status.Error);
+        string dir = Path.Combine(box.Root, "m", "YargSongBrowser");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "YargSongBrowser.dll"), "x");
+        manager.Store.Keep(dir);
+        var check = Assert.Single(await manager.Updater.CheckAllAsync());
+        Assert.False(check.Available);
+        Assert.Contains("private", check.Error);
+    }
+}
+
+public class ModListTests
+{
+    [Fact]
+    public async Task Apply_puts_ticked_mods_in_takes_unticked_library_mods_out_and_leaves_unknown_ones()
+    {
+        using var box = new Sandbox();
+        using var manager = box.Manager();
+        var install = box.Install();
+        string release = Path.Combine(box.Root, "release");
+        manager.Store.Keep(box.PluginFolder("A", release));
+        manager.Store.Keep(box.PluginFolder("B", release));
+        string plugins = Path.Combine(install.Folder, "BepInEx", "plugins");
+
+        await manager.Keeper.ApplyAsync(install, new[] { "A", "B" });
+        Assert.True(BepInExSetup.IsInstalled(install));
+        box.PluginFolder("NotManaged", plugins);
+        await manager.Keeper.ApplyAsync(install, new[] { "A" });
+        Assert.True(Directory.Exists(Path.Combine(plugins, "A")));
+        Assert.False(Directory.Exists(Path.Combine(plugins, "B")));
+        Assert.True(Directory.Exists(Path.Combine(plugins, "NotManaged")));
+        Assert.Equal(new[] { "A" }, manager.Selections.For(install, manager.Store));
+        Assert.False(Directory.Exists(Path.Combine(manager.Keeper.SnapshotOf(install), "plugins", "B"))); // saved after applying
+    }
+
+    [Fact]
+    public async Task A_new_nightly_starts_with_the_last_nightlys_mods_and_a_stable_with_its_own()
+    {
+        using var box = new Sandbox();
+        using var manager = box.Manager();
+        string release = Path.Combine(box.Root, "release");
+        manager.Store.Keep(box.PluginFolder("A", release));
+        manager.Store.Keep(box.PluginFolder("B", release));
+        var nightly = box.Install("n1", "b4509");
+        await manager.Keeper.ApplyAsync(nightly, new[] { "A", "B" });
+
+        var newer = box.Install("n2", "b4512");
+        Assert.Equal(new[] { "A", "B" }, manager.Selections.For(newer, manager.Store).OrderBy(x => x));
+        var stable = box.Install("s1", "v0.15.0");
+        Assert.Empty(manager.Selections.For(stable, manager.Store)); // nothing installed there, no stable choice saved
+        box.PluginFolder("B", Path.Combine(stable.Folder, "BepInEx", "plugins"));
+        Assert.Equal(new[] { "B" }, manager.Selections.For(stable, manager.Store)); // what it has now
+    }
+
+    [Fact]
+    public async Task Removing_a_mod_takes_it_out_of_every_YARG_and_every_choice()
+    {
+        using var box = new Sandbox();
+        using var manager = box.Manager();
+        var install = box.Install();
+        manager.Store.Keep(box.PluginFolder("A", Path.Combine(box.Root, "release")));
+        await manager.Keeper.ApplyAsync(install, new[] { "A" });
+        manager.RemoveMod("A");
+        Assert.Null(manager.Store.Get("A"));
+        Assert.False(Directory.Exists(Path.Combine(install.Folder, "BepInEx", "plugins", "A")));
+        Assert.Empty(manager.Selections.For(install, manager.Store));
+    }
+
+    [Fact]
+    public void A_mods_source_survives_its_files_being_replaced()
+    {
+        using var box = new Sandbox();
+        var store = new PluginStore(box.Paths);
+        var mod = store.Keep(box.PluginFolder("A", Path.Combine(box.Root, "v1")));
+        new ModSource { Type = ModSource.Url, Link = "https://example.org/A.zip", Installed = "\"x\"" }.Save(mod.Dir);
+        var replaced = store.Keep(box.PluginFolder("A", Path.Combine(box.Root, "v2"), "New.dll"));
+        Assert.Equal(ModSource.Url, replaced.Source.Type);
+        Assert.Contains("New.dll", replaced.Files);
+        Assert.Equal(ModSource.GitHub, store.Keep(box.PluginFolder("YargSongBrowser", Path.Combine(box.Root, "v3"))).Source.Type); // the catalog's
+    }
+}
+
+public class SourceTests
+{
+    private sealed class Server : HttpMessageHandler
+    {
+        public byte[] File_ = Encoding.ASCII.GetBytes("MZ fake dll");
+        public string ETag = "\"one\"";
+        public string Release = "";
+        public readonly List<string> Asked = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+        {
+            lock (Asked) Asked.Add(request.Method + " " + request.RequestUri);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/releases/latest"))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Release) });
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(request.Method == HttpMethod.Head ? Array.Empty<byte>() : File_) };
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(ETag);
+            return Task.FromResult(response);
+        }
+    }
+
+    [Fact]
+    public async Task A_direct_link_counts_as_updated_when_the_servers_file_changes()
+    {
+        using var box = new Sandbox();
+        var server = new Server();
+        using var manager = box.Manager(server);
+        var added = Assert.Single(await manager.AddFromSourceAsync(new ModSource { Type = ModSource.Url, Link = "https://mods.example.org/files/CoolMod.dll" }));
+        Assert.Equal("CoolMod", added.Folder);
+        Assert.Equal(new[] { "CoolMod.dll" }, added.Files);
+        Assert.Equal("\"one\"", added.Source.Installed);
+
+        Assert.False((await manager.Updater.CheckAsync(added)).Available);
+        server.ETag = "\"two\"";
+        var check = await manager.Updater.CheckAsync(added);
+        Assert.True(check.Available);
+        await manager.UpdateModAsync(added, check);
+        Assert.Equal("\"two\"", manager.Store.Get("CoolMod")!.Source.Installed);
+        Assert.Contains(server.Asked, a => a.StartsWith("HEAD https://mods.example.org/"));
+    }
+
+    [Fact]
+    public async Task A_GitHub_release_DLL_becomes_its_own_folder_named_without_the_channel()
+    {
+        using var box = new Sandbox();
+        var server = new Server
+        {
+            Release = """
+                {"tag_name":"v2.0.0","html_url":"https://github.com/someone/Netplayish/releases/tag/v2.0.0","assets":[
+                 {"name":"Netplayish-Stable.dll","url":"https://api.github.com/repos/someone/Netplayish/releases/assets/1"},
+                 {"name":"Netplayish-Nightly.dll","url":"https://api.github.com/repos/someone/Netplayish/releases/assets/2"}]}
+                """,
+        };
+        using var manager = box.Manager(server);
+        var added = Assert.Single(await manager.AddFromSourceAsync(new ModSource
+        {
+            Type = ModSource.GitHub, Repo = "https://github.com/someone/Netplayish", Asset = "Nightly\\.dll$",
+        }));
+        Assert.Equal("Netplayish", added.Folder);
+        Assert.Equal(new[] { "Netplayish.dll" }, added.Files);
+        Assert.Equal("someone/Netplayish", added.Source.Repo);
+        Assert.Equal("v2.0.0", added.Source.Installed);
+        Assert.Contains(server.Asked, a => a == "GET https://api.github.com/repos/someone/Netplayish/releases/assets/2");
+        Assert.False((await manager.Updater.CheckAsync(added)).Available); // same tag, and the DLL has no version
     }
 }
 

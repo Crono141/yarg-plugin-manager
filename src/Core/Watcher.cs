@@ -58,12 +58,12 @@ public sealed class Watcher
             var settings = _manager.Settings;
             if (settings.CheckForUpdates && (settings.LastUpdateCheck is not { } last || DateTimeOffset.Now - last >= UpdateInterval))
             {
-                var statuses = await _manager.Updater.CheckAsync(cancel: cancel);
+                var checks = await _manager.Updater.CheckAllAsync(cancel);
                 settings.LastUpdateCheck = DateTimeOffset.Now;
                 settings.Save(_manager.Paths);
-                var available = statuses.Where(s => s.UpdateAvailable).ToList();
+                var available = checks.Where(c => c.Available && c.DownloadUrl != null).ToList();
                 if (available.Count > 0 && settings.InstallUpdatesAutomatically) await _manager.UpdateAllAsync(available, cancel);
-                else foreach (var s in available) _manager.Log($"Update available: {s.Plugin.Name} {s.Latest?.Tag}.");
+                else foreach (var c in available) _manager.Log($"Update available: {_manager.Store.Get(c.Folder)?.Name ?? c.Folder} {c.Latest}.");
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)

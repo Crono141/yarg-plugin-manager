@@ -40,6 +40,9 @@ foreach (string p in new[] { "YargSongBrowser", "YargOnscreenKeyboard" })
     Directory.CreateDirectory(dest);
     File.Copy(Path.Combine(paths.Plugins, p, p + ".dll"), Path.Combine(dest, p + ".dll"));
 }
+string netplay = Path.Combine(nightly, "BepInEx", "plugins", "YargNetplay");
+Directory.CreateDirectory(netplay);
+File.Copy(typeof(Manager).Assembly.Location, Path.Combine(netplay, "YargNetplay.dll"));
 Directory.CreateDirectory(Path.Combine(nightly, "BepInEx", "core"));
 File.WriteAllText(Path.Combine(nightly, "BepInEx", "core", "BepInEx.Preloader.dll"), "");
 File.WriteAllText(Path.Combine(nightly, "run_bepinex.sh"), "");
@@ -50,13 +53,13 @@ File.WriteAllLines(paths.Log, new[] { "2026-12-20 16:02:11 Watching YARG install
 
 AppBuilder.Configure<ManagerApp>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).WithInterFont().SetupWithoutStarting();
 Directory.CreateDirectory(outDir);
-var window = new MainWindow(new Manager()) { Height = 1500 };
+var window = new MainWindow(new Manager()) { Height = 820 };
 window.Show();
 Dispatcher.UIThread.RunJobs();
 window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "window-top.png"));
-var scroll = (Avalonia.Controls.ScrollViewer) window.Content!;
-scroll.Offset = new Vector(0, 99999);
+var tabs = (Avalonia.Controls.TabControl) window.Content!;
+tabs.SelectedIndex = 1;
 Dispatcher.UIThread.RunJobs();
-window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "window-bottom.png"));
+window.CaptureRenderedFrame()?.Save(Path.Combine(outDir, "window-settings.png"));
 Console.WriteLine("Wrote " + outDir);
 Directory.Delete(home, true);

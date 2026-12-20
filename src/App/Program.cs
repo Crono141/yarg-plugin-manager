@@ -11,7 +11,7 @@ namespace YargPluginManager.App;
 ///   restore            put BepInEx and the plugins back into every kept-installed YARG now
 ///   check              look for plugin updates
 ///   update             install every plugin update
-///   add &lt;zip&gt;          keep and install the plugins in a release zip
+///   add &lt;zip&gt;          add the mods in a release zip to the mod list
 ///   play &lt;folder&gt;      Linux: start that YARG with BepInEx (putting things back first), save plugins after
 ///   autostart on|off   run "watch" from every login
 /// </summary>
@@ -64,24 +64,21 @@ internal static class Program
                 await manager.Keeper.CheckAsync(manager.Watched.Installs());
                 return 0;
             case "check":
-                foreach (var s in await manager.Updater.CheckAsync(all: true))
-                    Console.WriteLine($"{s.Plugin.Name}: kept {Describe(s.Kept)}, newest {(s.Latest != null ? s.Latest.Tag : "-")}" +
-                                      (s.UpdateAvailable ? "  UPDATE AVAILABLE" : "") + (s.Error != null ? $"  ({s.Error})" : ""));
+                foreach (var c in await manager.Updater.CheckAllAsync())
+                    Console.WriteLine($"{manager.Store.Get(c.Folder)?.Name ?? c.Folder}: " +
+                                      (c.Error ?? (c.Available ? $"UPDATE AVAILABLE {c.Latest}" : $"up to date ({c.Latest})")));
                 return 0;
             case "update":
                 var done = await manager.UpdateAllAsync();
                 Console.WriteLine(done.Count == 0 ? "Everything is up to date." : "Updated: " + string.Join(", ", done));
                 return 0;
             case "add" when args.Length >= 2:
-                foreach (var plugin in manager.Store.KeepFromZip(args[1]))
-                {
-                    Console.WriteLine($"Kept {plugin.Name}.");
-                    foreach (var install in manager.Watched.Installs().Where(i => i.Kind != GameKind.None))
-                        await manager.Keeper.InstallAsync(install, new[] { plugin });
-                }
+                foreach (var plugin in manager.Store.KeepFromZip(args[1])) Console.WriteLine($"Added {plugin.Name} to the mod list.");
                 return 0;
             case "play" when args.Length >= 2:
-                return await Play(manager, new YargInstall(Path.GetFullPath(args[1])), args.Skip(2).ToArray());
+                manager.Prepare();
+                await manager.PlayAsync(new YargInstall(Path.GetFullPath(args[1])), args.Skip(2).ToArray());
+                return 0;
             case "autostart" when args.Length >= 2 && args[1] is "on" or "off":
                 Console.WriteLine(Autostart.Set(args[1] == "on"));
                 return 0;
@@ -97,43 +94,17 @@ internal static class Program
     {
         Console.WriteLine($"Data folder: {manager.Paths.DataDir}");
         Console.WriteLine($"Background watcher: {(Autostart.IsEnabled() ? "on" : "off")}");
-        Console.WriteLine("Plugins kept:");
-        foreach (var p in manager.Store.All()) Console.WriteLine($"  {p.Name} {Describe(p)}  ({p.Folder})");
+        Console.WriteLine("Mods:");
+        foreach (var p in manager.Store.All()) Console.WriteLine($"  {p.Name} {Describe(p)}  ({p.Folder})  {p.Source.Describe}");
         Console.WriteLine("YARG installs:");
         foreach (var install in manager.AllInstalls())
         {
             bool bepinex = BepInExSetup.IsInstalled(install);
-            int have = manager.Store.All().Count(p => Keeper.IsInstalled(install, p));
-            Console.WriteLine($"  {install.Label}: {(bepinex ? "BepInEx" : "no BepInEx")}, {have} of {manager.Store.All().Count} plugins" +
+            var chosen = manager.Keeper.Chosen(install);
+            int have = chosen.Count(p => Keeper.IsInstalled(install, p));
+            Console.WriteLine($"  {install.Label}: {(bepinex ? "BepInEx" : "no BepInEx")}, {have} of {chosen.Count} ticked mods in" +
                               $"{(manager.Watched.Contains(install) ? ", kept installed" : "")}  {install.Folder}");
         }
-    }
-
-    /// <summary>
-    /// Linux: the launcher's Play button starts YARG without BepInEx, so this starts it through run_bepinex.sh, after
-    /// putting back what an update removed, and saves the plugins and settings when YARG closes.
-    /// </summary>
-    public static async Task<int> Play(Manager manager, YargInstall install, string[] gameArgs)
-    {
-        if (install.Kind != GameKind.Native) throw new ManagerException($"{install.Folder} doesn't contain YARG's Linux build.");
-        try
-        {
-            if (!manager.Keeper.AllInstalled(install)) await manager.Keeper.InstallAsync(install);
-        }
-        catch (Exception e) when (e is ManagerException or IOException or HttpRequestException)
-        {
-            manager.Log($"Couldn't put the plugins back before starting YARG: {e.Message}");
-        }
-        bool bepinex = BepInExSetup.IsInstalled(install);
-        var info = new ProcessStartInfo(Path.Combine(install.Folder, bepinex ? "run_bepinex.sh" : install.NativeExe))
-        {
-            WorkingDirectory = install.Folder,
-            UseShellExecute = false,
-        };
-        foreach (string a in gameArgs) info.ArgumentList.Add(a);
-        using (var game = Process.Start(info)) game?.WaitForExit();
-        manager.Keeper.Snapshot(install);
-        return 0;
     }
 
     [DllImport("kernel32.dll")]

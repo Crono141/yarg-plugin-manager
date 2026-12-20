@@ -14,5 +14,21 @@
     "repo": "Crono141/yarg-onscreen-keyboard",
     "asset": "^YargOnscreenKeyboard-[0-9.]+\\.zip$",
     "usage": "click a text field, or hold Select on a screen with one, and the keyboard opens."
+  },
+  {
+    "folder": "YargNetplay",
+    "name": "YARG Netplay",
+    "description": "Online multiplayer for YARG, by Johnnycyan.",
+    "repo": "Johnnycyan/YargNetplay",
+    "asset": "^YargNetplay-Nightly\\.dll$",
+    "usage": "choose Online in the main menu. (Updates take the nightly build; for stable, edit the source's file to YargNetplay-Stable.dll.)"
+  },
+  {
+    "folder": "YargMidiFix",
+    "name": "YARG MIDI Fix",
+    "description": "Released with YARG Netplay, by Johnnycyan.",
+    "repo": "Johnnycyan/YargNetplay",
+    "asset": "^YargMidiFix\\.dll$",
+    "usage": ""
   }
 ]

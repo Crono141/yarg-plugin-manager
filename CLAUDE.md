@@ -15,9 +15,10 @@ dotnet run --project tools/Screenshots -- <folder>   # the window, rendered head
 ## Ground rules
 
 - **Never modify YARG's own files.** Only BepInEx's files next to it (BepInEx/, run_bepinex.sh, libdoorstop.so, winhttp.dll, doorstop_config.ini, .doorstop_version, changelog.txt) and plugin folders under BepInEx/plugins.
-- **The data layout is shared with the plugins' installers**, so neither may change it alone: `plugins/<folder>/` (DLLs, name.txt, usage.txt), `snapshots/<install id>/{plugins,config}`, `cache/`, `auto-reinstall.txt` (one YARG folder per line), `installed-files.txt` in each installed plugin folder. The installers' `INSTALLER_VERSION` marks their format.
+- **The data layout is shared with the plugins' installers**, so neither may change it alone: `plugins/<folder>/` (the mod library: DLLs, name.txt, usage.txt, and the manager's `source.json`), `snapshots/<install id>/{plugins,config}`, `cache/`, `auto-reinstall.txt` (one YARG folder per line), `installed-files.txt` in each installed plugin folder. The installers' `INSTALLER_VERSION` marks their format. The manager's own: `selections.json` (YARG folder → ticked mod folders), `plugin-manager.json`, `plugin-manager.log`.
+- **Apply only removes library mods.** A plugin folder the manager doesn't have in its library is never touched (and on startup, every plugin found installed is added to the library).
 - BepInEx is pinned to 5.4.23.6 and checked against its SHA-256 (`BepInExSetup`), the same pins as the installers.
-- Network: only GitHub (BepInEx releases, plugin releases through api.github.com), only when the player acts or once a day for update checks. A plain User-Agent ("YargPluginManager/<version>"), nothing about the player.
+- Network: GitHub (BepInEx releases, mod releases through api.github.com) and the direct links the player gives mods, only when the player acts or once a day for update checks. A plain User-Agent ("YargPluginManager/<version>"), nothing about the player.
 - `src/Core` has no UI and is what the tests cover; the window only calls it.
 - Crono141 runs Linux (CachyOS, Bazzite) and isn't a programmer: test on Linux first, keep Windows working (PowerShell isn't needed here, but the Windows paths are: %LOCALAPPDATA%, %APPDATA%, the Run key, schtasks for the installers' task).
 - Commit at the end of each item; this repo is new, so commits go straight to main (no pull requests) unless Crono141 says otherwise.
