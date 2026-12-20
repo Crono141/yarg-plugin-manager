@@ -1,0 +1,125 @@
+using System.IO.Compression;
+using System.Reflection;
+
+namespace YargPluginManager;
+
+/// <summary>
+/// One plugin the manager (or an installer) keeps: its files in plugins/&lt;folder&gt;/, the same folder name it has
+/// in BepInEx/plugins. name.txt and usage.txt are the plugin's display name and a one-line how-to (from its release).
+/// </summary>
+public sealed class KeptPlugin
+{
+    public string Folder { get; }
+    public string Source { get; }
+
+    public KeptPlugin(string source) { Source = source; Folder = Path.GetFileName(source); }
+
+    public string Name => FirstLine("name.txt") is { Length: > 0 } name ? name : Folder;
+    public string Usage => FirstLine("usage.txt");
+
+    public IReadOnlyList<string> Files => Directory.GetFiles(Source, "*.dll").Select(Path.GetFileName).OfType<string>()
+        .OrderBy(f => f, StringComparer.Ordinal).ToList();
+
+    /// <summary>The main DLL (&lt;folder&gt;.dll, else the first one).</summary>
+    public string? MainDll
+    {
+        get
+        {
+            string main = Path.Combine(Source, Folder + ".dll");
+            if (File.Exists(main)) return main;
+            return Files.Count > 0 ? Path.Combine(Source, Files[0]) : null;
+        }
+    }
+
+    public Version? Version => MainDll is { } dll ? PluginStore.VersionOf(dll) : null;
+
+    private string FirstLine(string file)
+    {
+        string path = Path.Combine(Source, file);
+        try { return File.Exists(path) ? (File.ReadLines(path).FirstOrDefault() ?? "").Trim() : ""; }
+        catch (IOException) { return ""; }
+    }
+}
+
+/// <summary>The plugins kept in the data folder: what a reinstall puts back, and what updates replace.</summary>
+public sealed class PluginStore
+{
+    private readonly DataPaths _paths;
+
+    public PluginStore(DataPaths paths) { _paths = paths; }
+
+    public IReadOnlyList<KeptPlugin> All()
+    {
+        if (!Directory.Exists(_paths.Plugins)) return Array.Empty<KeptPlugin>();
+        return Directory.GetDirectories(_paths.Plugins)
+            .Where(d => Directory.GetFiles(d, "*.dll").Length > 0)
+            .OrderBy(d => d, StringComparer.Ordinal)
+            .Select(d => new KeptPlugin(d))
+            .ToList();
+    }
+
+    public KeptPlugin? Get(string folder) => All().FirstOrDefault(p => p.Folder == folder);
+
+    /// <summary>Replaces (or adds) a kept plugin with the files of a plugin folder.</summary>
+    public KeptPlugin Keep(string sourceFolder)
+    {
+        string folder = Path.GetFileName(sourceFolder.TrimEnd('/', '\\'));
+        string dest = Path.Combine(_paths.Plugins, folder);
+        string staging = dest + ".new";
+        if (Directory.Exists(staging)) Directory.Delete(staging, true);
+        CopyDirectory(sourceFolder, staging);
+        if (Directory.Exists(dest)) Directory.Delete(dest, true);
+        Directory.Move(staging, dest);
+        return new KeptPlugin(dest);
+    }
+
+    public void Forget(string folder)
+    {
+        string dest = Path.Combine(_paths.Plugins, folder);
+        if (Directory.Exists(dest)) Directory.Delete(dest, true);
+    }
+
+    /// <summary>
+    /// The plugins in a release zip, kept: a zip in the installers' layout (&lt;name&gt;/plugins/&lt;folder&gt;/ or
+    /// plugins/&lt;folder&gt;/), or a zip of BepInEx/plugins/&lt;folder&gt;/. Returns what was kept.
+    /// </summary>
+    public IReadOnlyList<KeptPlugin> KeepFromZip(string zip)
+    {
+        string temp = Path.Combine(Path.GetTempPath(), "yarg-plugin-manager-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            ZipFile.ExtractToDirectory(zip, temp);
+            var folders = PluginFoldersIn(temp);
+            if (folders.Count == 0) throw new ManagerException("That zip has no plugin in it (no plugins/<name>/ folder with a DLL).");
+            return folders.Select(Keep).ToList();
+        }
+        finally
+        {
+            try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The plugin folders in an unpacked release: the folders with DLLs inside any "plugins" folder.</summary>
+    public static List<string> PluginFoldersIn(string root)
+    {
+        return Directory.GetDirectories(root, "plugins", SearchOption.AllDirectories)
+            .SelectMany(Directory.GetDirectories)
+            .Where(d => Directory.GetFiles(d, "*.dll").Length > 0)
+            .OrderBy(d => d, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>A DLL's assembly version, read without loading it; null if it isn't a .NET assembly.</summary>
+    public static Version? VersionOf(string dll)
+    {
+        try { return AssemblyName.GetAssemblyName(dll).Version; }
+        catch (Exception e) when (e is BadImageFormatException or IOException or FileLoadException) { return null; }
+    }
+
+    public static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (string file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)), true);
+        foreach (string dir in Directory.GetDirectories(from)) CopyDirectory(dir, Path.Combine(to, Path.GetFileName(dir)));
+    }
+}

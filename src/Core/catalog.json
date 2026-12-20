@@ -1,0 +1,16 @@
+[
+  {
+    "folder": "YargSongBrowser",
+    "name": "YARG Song Browser",
+    "description": "Browse, preview and download songs from Rhythmverse and Chorus Encore inside YARG.",
+    "repo": "Crono141/yarg-rhythmverse-browser",
+    "asset": "^YargSongBrowser-[0-9.]+\\.zip$"
+  },
+  {
+    "folder": "YargOnscreenKeyboard",
+    "name": "YARG On-Screen Keyboard",
+    "description": "Type in YARG with a guitar, drums or a gamepad.",
+    "repo": "Crono141/yarg-onscreen-keyboard",
+    "asset": "^YargOnscreenKeyboard-[0-9.]+\\.zip$"
+  }
+]
