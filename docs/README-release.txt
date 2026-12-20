@@ -21,8 +21,8 @@ USE
 It shares its data folder with the plugins' own installers (~/.local/share/YargPlugins on Linux,
 %LOCALAPPDATA%\YargPlugins on Windows), so plugins installed either way show up in both.
 
-Updates come from each plugin's GitHub releases. While a plugin's repository is private, the
-manager needs a GitHub token (Settings) to see them.
+Updates come from each plugin's GitHub releases; no GitHub account is needed. Only a plugin
+kept in a private repository needs a GitHub token (Settings).
 
 From a terminal: YargPluginManager status | restore | check | update | add <zip> | play <YARG folder>
 | autostart on|off | watch

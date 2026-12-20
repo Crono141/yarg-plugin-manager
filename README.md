@@ -23,7 +23,7 @@ The YARC Launcher replaces the whole YARG folder on every update, which removes 
 
 Download `YargPluginManager-<version>-linux-x64.zip` or `-win-x64.zip`, unzip it anywhere (it's one file, no .NET needed), and run `YargPluginManager` (Linux) or `YargPluginManager.exe` (Windows). On Linux it adds itself to the apps menu; on Bazzite or SteamOS Game Mode, add that entry to Steam as a non-Steam game.
 
-**While the plugin repositories are private**, update checks need a GitHub token: create one on GitHub (Settings → Developer settings → fine-grained token with read access to the plugin repositories' contents) and paste it into the manager's settings. It's stored in `plugin-manager.json` in the data folder. Once the repositories are public, no token is needed.
+Update checks use GitHub's public API and need no account or token. A token is only needed for a mod whose repository is private: create one on GitHub (Settings → Developer settings → fine-grained token with read access to that repository's contents) and paste it into the manager's settings. It's stored in `plugin-manager.json` in the data folder.
 
 From a terminal:
 
